@@ -30,6 +30,8 @@ commit=$(git rev-parse --short HEAD)
 file="$output/PetiteCamera-${BUILD_NUMBER:-local}-${commit}-$(date +%Y%m%d-%H%M%S).ipa"
 mv "$1" "$file"
 printf 'IPA: %s\n' "$file"
+mkdir -p dist
+cp "$file" dist/PetiteCamera.ipa
 
 if [[ -z "${JENKINS_URL:-}" && -z "${JENKINS_HOME:-}" ]]; then
   open -R "$file" || printf 'IPA 已保存，但无法在 Finder 中显示：%s\n' "$file" >&2

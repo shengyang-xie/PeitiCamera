@@ -13,9 +13,11 @@ pipeline {
             }
         }
         stage('Archive and export IPA') {
-            steps {
-                sh 'bash ci/build-ipa.sh'
-            }
+    steps {
+        sh 'bash ci/build-ipa.sh'
+        archiveArtifacts artifacts: 'dist/PetiteCamera.ipa', fingerprint: true
+        sh 'echo "下载地址: ${BUILD_URL}artifact/dist/PetiteCamera.ipa"'
+    }
         }
     }
 }
