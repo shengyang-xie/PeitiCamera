@@ -9,6 +9,8 @@ final class ViewController: UIViewController {
     }
 
     var onAction: ((Action) -> Void)?
+    var onFeature: ((HomeView.Feature) -> Void)?
+    private let home = HomeView()
     private let scroll = UIScrollView()
     private let content = UIView()
     private let bar = UIView()
@@ -32,7 +34,15 @@ final class ViewController: UIViewController {
         addMembership()
         addAccount()
         addMenu()
+        view.addSubview(home)
+        home.onSelect = { [weak self] feature in
+            guard let self else { return }
+            if let onFeature { onFeature(feature) }
+            else if feature == .tryNow { handle(.camera) }
+            else { showMessage(feature.rawValue, "该功能暂未开放") }
+        }
         addTabBar()
+        selectTab(.home)
     }
 
     override func viewDidLayoutSubviews() {
@@ -40,15 +50,34 @@ final class ViewController: UIViewController {
         let safe = view.safeAreaLayoutGuide.layoutFrame
         let scale = min(safe.width / 390, 1.15)
         let height = content.bounds.height * scale
-        bar.frame = CGRect(x: 0, y: safe.maxY - 63, width: view.bounds.width, height: view.bounds.height - safe.maxY + 63)
-        barBackground.frame = bar.bounds.inset(by: UIEdgeInsets(top: 13, left: 0, bottom: 0, right: 0))
-        for (index, tab) in tabs.enumerated() {
-            tab.frame = CGRect(x: safe.minX + CGFloat(index) * safe.width / 3, y: 0, width: safe.width / 3, height: 63)
-            tab.subviews.first(where: { $0.tag == 1 })?.center.x = tab.bounds.midX
+        let rail = traitCollection.verticalBarEdge != .unspecified && max(view.safeAreaInsets.left, view.safeAreaInsets.right) > 0
+        barBackground.isHidden = rail
+        if rail {
+            let onRight = view.safeAreaInsets.right > view.safeAreaInsets.left
+            let width = onRight ? view.safeAreaInsets.right : view.safeAreaInsets.left
+            bar.frame = CGRect(x: onRight ? safe.maxX : 0, y: view.bounds.height - 258, width: width, height: 222)
+            for (row, index) in [0, 2, 1].enumerated() {
+                let tab = tabs[index]
+                tab.frame = CGRect(x: 0, y: row * 81, width: Int(width), height: 63)
+                let art = tab.viewWithTag(1)
+                art?.center = CGPoint(x: width / 2, y: index == 1 ? 30 : 17.5)
+                art?.transform = index == 1 ? CGAffineTransform(scaleX: 60 / 57, y: 60 / 57) : .identity
+            }
+            scroll.frame = CGRect(x: safe.minX, y: 0, width: safe.width, height: view.bounds.height)
+        } else {
+            bar.frame = CGRect(x: 0, y: safe.maxY - 63, width: view.bounds.width, height: view.bounds.height - safe.maxY + 63)
+            barBackground.frame = bar.bounds.inset(by: UIEdgeInsets(top: 13, left: 0, bottom: 0, right: 0))
+            for (index, tab) in tabs.enumerated() {
+                tab.frame = CGRect(x: safe.minX + CGFloat(index) * safe.width / 3, y: 0, width: safe.width / 3, height: 63)
+                let art = tab.viewWithTag(1)
+                art?.transform = .identity
+                art?.center = CGPoint(x: tab.bounds.midX, y: 31.5)
+            }
+            scroll.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: bar.frame.minY + 13)
         }
-        scroll.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: bar.frame.minY + 13)
+        home.resize(in: scroll.frame, safeArea: safe, rail: rail)
         content.transform = CGAffineTransform(scaleX: scale, y: scale)
-        content.center = CGPoint(x: safe.midX, y: safe.minY + height / 2)
+        content.center = CGPoint(x: safe.midX - scroll.frame.minX, y: safe.minY + height / 2)
         scroll.contentSize = CGSize(width: scroll.bounds.width, height: safe.minY + height)
         let top = safe.minY / scale
         backdrop.frame = CGRect(x: 195 - view.bounds.width / scale / 2, y: -top,
@@ -109,24 +138,40 @@ final class ViewController: UIViewController {
         barBackground.layer.shadowOffset = .zero
         barBackground.layer.shadowRadius = 8
         bar.addSubview(barBackground)
-        let items: [(Action, String)] = [(.home, "Home"), (.camera, "Camera"), (.mine, "Mine")]
-        for (action, icon) in items {
+        for action in [Action.home, .camera, .mine] {
             let tab = button(action, .zero)
             let artwork = UIView(frame: CGRect(x: 0, y: 0, width: 74, height: 63))
             artwork.isUserInteractionEnabled = false
             artwork.tag = 1
             if action == .camera {
-                artwork.addSubview(image(icon, CGRect(x: 0, y: -7, width: 74, height: 74)))
+                let shutter = UIImageView(image: UIImage(named: "HomeShutter"))
+                shutter.frame = CGRect(x: 5, y: 0, width: 63, height: 63)
+                artwork.addSubview(shutter)
             } else {
-                artwork.addSubview(image(icon, CGRect(x: 21, y: 14, width: 32, height: 32)))
-                artwork.addSubview(label(action.rawValue, 12, CGRect(x: 0, y: 46, width: 74, height: 17), regular: true,
-                                         color: action == .mine ? 0xC15AED : 0x999999))
+                let icon = UIImageView(frame: CGRect(x: 21, y: 14, width: 32, height: 32))
+                icon.image = UIImage(named: action == .home ? "ProfileHome" : "HomeProfile")
+                icon.highlightedImage = UIImage(named: action == .home ? "HomeSelected" : "ProfileMine")
+                let title = label(action.rawValue, 12, CGRect(x: 0, y: 46, width: 74, height: 17), regular: true, color: 0x999999)
+                title.highlightedTextColor = UIColor(rgb: 0xC15AED)
+                artwork.addSubview(icon)
+                artwork.addSubview(title)
+                tab.configurationUpdateHandler = { button in
+                    icon.isHighlighted = button.isSelected
+                    title.isHighlighted = button.isSelected
+                }
             }
-            if action == .mine { tab.accessibilityTraits.insert(.selected) }
             tab.addSubview(artwork)
             bar.addSubview(tab)
             tabs.append(tab)
         }
+    }
+
+    private func selectTab(_ action: Action) {
+        let isHome = action == .home
+        home.isHidden = !isHome
+        scroll.isHidden = isHome
+        tabs[0].isSelected = isHome
+        tabs[2].isSelected = !isHome
     }
 
     private func button(_ action: Action, _ frame: CGRect) -> UIButton {
@@ -167,10 +212,15 @@ final class ViewController: UIViewController {
     }
 
     private func handle(_ action: Action) {
+        if action == .home || action == .mine {
+            if action == .home && !home.isHidden { home.scrollToStart() }
+            if action == .mine && !scroll.isHidden { scroll.setContentOffset(.zero, animated: true) }
+            selectTab(action)
+            onAction?(action)
+            return
+        }
         if let onAction { return onAction(action) }
         switch action {
-        case .mine:
-            scroll.setContentOffset(.zero, animated: true)
         case .clean:
             let alert = UIAlertController(title: "确认清空缓存？", message: nil, preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "取消", style: .cancel))
@@ -194,7 +244,7 @@ final class ViewController: UIViewController {
     }
 }
 
-private extension UIColor {
+extension UIColor {
     convenience init(rgb: Int) {
         self.init(red: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
                   blue: CGFloat(rgb & 255) / 255, alpha: 1)
