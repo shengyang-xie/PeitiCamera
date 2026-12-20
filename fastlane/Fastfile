@@ -1,0 +1,142 @@
+require "fileutils"
+require "tmpdir"
+
+default_platform(:ios)
+
+platform :ios do
+
+  desc "我的第一个 Fastlane 自动化任务"
+  lane :hello do
+    UI.message("Hello Fastlane")
+    UI.success("Fastlane 运行成功！")
+  end
+
+  desc "获取当前项目的 Git 信息"
+  lane :project_info do
+    git_branch = sh("git branch --show-current").strip
+    git_commit = sh("git rev-parse --short HEAD").strip
+    current_time = Time.now.strftime("%Y%m%d-%H%M%S")
+    UI.message("当前 Git 分支：#{git_branch}")
+    UI.message("当前 Git 提交：#{git_commit}")
+    UI.message("当前时间：#{current_time}")
+    UI.success("项目信息获取成功")
+  end
+
+  desc "使用 Fastlane build_app 自动打包 Ad Hoc IPA"
+  lane :adhoc_gym do
+  
+    # 1. 获取项目根目录
+    project_root = sh("git rev-parse --show-toplevel").strip
+  
+    # 2. 获取 Workspace 路径
+    workspace_path = File.join(
+      project_root,
+      "PetiteCamera/PetiteCamera.xcodeproj/project.xcworkspace"
+    )
+  
+    # 3. 获取导出配置
+    export_plist = File.join(
+      project_root,
+      "ci/ExportOptions.plist"
+    )
+  
+    # 4. 获取 IPA 输出目录
+    output_dir = ENV["IPA_OUTPUT_DIR"].to_s
+  
+    if output_dir.empty?
+      output_dir = File.expand_path("~/IPA/PetiteCamera")
+    end
+  
+    output_dir = File.expand_path(output_dir, project_root)
+  
+    FileUtils.mkdir_p(output_dir)
+  
+    # 5. 获取 Git 信息
+    git_commit = sh("git rev-parse --short HEAD").strip
+  
+    # 6. 获取 Jenkins 构建编号
+    build_number = ENV["BUILD_NUMBER"].to_s
+  
+    build_number = "local" if build_number.empty?
+  
+    # 7. 获取当前时间
+    current_time = Time.now.strftime("%Y%m%d-%H%M%S")
+  
+    # 8. 生成 IPA 文件名称
+    ipa_name = "PetiteCamera-#{build_number}-#{git_commit}-#{current_time}.ipa"
+  
+    # 9. 判断是否为 Jenkins 构建
+    is_jenkins = !ENV["JENKINS_URL"].to_s.empty? ||
+                 !ENV["JENKINS_HOME"].to_s.empty?
+  
+    UI.header("PetiteCamera 自动化构建")
+  
+    UI.message("项目目录：#{project_root}")
+    UI.message("Workspace：#{workspace_path}")
+    UI.message("Git Commit：#{git_commit}")
+    UI.message("构建编号：#{build_number}")
+    UI.message("构建时间：#{current_time}")
+    UI.message("输出目录：#{output_dir}")
+    UI.message("IPA 名称：#{ipa_name}")
+    UI.message("是否 Jenkins 构建：#{is_jenkins}")
+  
+    # 10. 执行 Fastlane 官方打包
+    ipa_path = build_app(
+      workspace: workspace_path,
+      scheme: "PetiteCamera",
+      configuration: "Release",
+      destination: "generic/platform=iOS",
+  
+      output_directory: output_dir,
+      output_name: ipa_name,
+  
+      export_method: "ad-hoc",
+      export_options: export_plist,
+      export_team_id: "8G45UN9BQV",
+  
+      skip_profile_detection: true,
+  
+      xcargs: [
+        "CODE_SIGN_STYLE=Manual",
+        "DEVELOPMENT_TEAM=8G45UN9BQV",
+        "PRODUCT_BUNDLE_IDENTIFIER=com.adhoc.dev",
+        "CODE_SIGN_IDENTITY='iPhone Distribution'",
+        "PROVISIONING_PROFILE_SPECIFIER=desc-adhoc"
+      ].join(" ")
+    )
+  
+    # 11. 验证 IPA 文件
+    unless ipa_path && File.file?(ipa_path) && File.size?(ipa_path)
+      UI.user_error!("IPA 文件不存在或文件为空")
+    end
+  
+    # 12. 计算 IPA 大小
+    ipa_size = File.size(ipa_path) / 1024.0 / 1024.0
+  
+    # 13. 复制构建产物
+    dist_dir = File.join(project_root, "dist")
+  
+    FileUtils.mkdir_p(dist_dir)
+  
+    dist_ipa_path = File.join(dist_dir, "PetiteCamera.ipa")
+  
+    FileUtils.cp(ipa_path, dist_ipa_path)
+  
+    UI.success("Ad Hoc 打包成功！")
+    UI.success("IPA 路径：#{ipa_path}")
+    UI.success("IPA 大小：#{ipa_size.round(2)} MB")
+    UI.success("构建产物：#{dist_ipa_path}")
+  
+    # 14. 本地构建时打开 Finder
+    unless is_jenkins
+      unless system("open", "-R", ipa_path)
+        UI.important("IPA 已保存，但无法打开 Finder")
+      end
+    end
+  
+    ipa_path
+  
+  end
+
+
+end
